@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="netgsm_config_view_form" model="ir.ui.view">
+        <field name="name">netgsm.config.view.form</field>
+        <field name="model">netgsm.config</field>
+        <field name="arch" type="xml">
+            <form string="Netgsm Configuration">
+                <header>
+                    <button name="action_test_connection" string="Test Connection" type="object" class="oe_highlight"/>
+                </header>
+                <sheet>
+                    <div class="oe_title">
+                        <h1>
+                            <field name="msgheader" placeholder="Message Header (e.g. 850XXXXX or CompanyName)"/>
+                        </h1>
+                    </div>
+                    <group>
+                        <group name="credentials" string="Credentials">
+                            <field name="usercode"/>
+                            <field name="password" password="True"/>
+                            <field name="appname"/>
+                        </group>
+                        <group name="status" string="Status">
+                            <field name="active"/>
+                        </group>
+                    </group>
+                    <notebook>
+                        <page string="Usage Information" name="info">
+                            <group>
+                                <p class="text-muted">
+                                    - <b>User Code:</b> Your Netgsm subscriber number (e.g. 850XXXXXXX).<br/>
+                                    - <b>API Password:</b> The password of your API sub-user.<br/>
+                                    - <b>Message Header:</b> Your registered sender ID (3-11 characters).<br/>
+                                    - <b>OTP Service:</b> High priority, immediate delivery (within 3 mins).
+                                </p>
+                            </group>
+                        </page>
+                    </notebook>
+                </sheet>
+            </form>
+        </field>
+    </record>
+
+    <record id="netgsm_config_view_tree" model="ir.ui.view">
+        <field name="name">netgsm.config.view.tree</field>
+        <field name="model">netgsm.config</field>
+        <field name="arch" type="xml">
+            <tree string="Netgsm Configurations">
+                <field name="msgheader"/>
+                <field name="usercode"/>
+                <field name="active" widget="boolean_toggle"/>
+            </tree>
+        </field>
+    </record>
+
+    <record id="netgsm_config_action" model="ir.actions.act_window">
+        <field name="name">Netgsm Configuration</field>
+        <field name="res_model">netgsm.config</field>
+        <field name="view_mode">tree,form</field>
+    </record>
+
+    <menuitem id="netgsm_sms_root_menu" name="Netgsm SMS" parent="base.menu_custom" sequence="100"/>
+    <menuitem id="netgsm_config_menu" name="Netgsm Settings" parent="netgsm_sms_root_menu" action="netgsm_config_action" sequence="10"/>
+</odoo>
