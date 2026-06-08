@@ -44,8 +44,52 @@ class NetgsmConfig(models.Model):
         config = self.search([('active', '=', True)], limit=1)
         if config:
             return config
-            
+
         raise UserError(_("Active Netgsm configuration not found! Please go to Technical > Netgsm SMS > Netgsm Settings and create an active configuration."))
+
+    @api.model
+    def _normalize_number(self, number):
+        """ Normalizes a phone number to Netgsm international format: country
+        code prefixed, without a leading '+' or '00'.
+
+        Bare local numbers (no country code) are assumed Turkish and prefixed
+        with '90'. Numbers that already carry a country code are preserved as-is,
+        so international destinations work too. The function is idempotent.
+
+        Examples:
+            '+49 151 23456789' -> '4915123456789'
+            '0049 151 234'     -> '49151234'
+            '90 5xx xxx xx xx'  -> '905xxxxxxxxx'
+            '05xx xxx xx xx'    -> '905xxxxxxxxx'
+            '5xx xxx xx xx'     -> '905xxxxxxxxx'
+        """
+        if not number:
+            return number
+
+        raw = str(number).strip()
+        has_plus = raw.startswith('+')
+        digits = "".join(filter(str.isdigit, raw))
+        if not digits:
+            return digits
+
+        # Explicit international notation: '+' or '00' prefix carries the country code.
+        if has_plus:
+            return digits
+        if digits.startswith('00'):
+            return digits[2:]
+
+        # Already country-coded for Turkey (90xxxxxxxxxx).
+        if digits.startswith('90') and len(digits) >= 12:
+            return digits
+
+        # Turkish local forms.
+        if digits.startswith('0'):
+            return '90' + digits[1:]
+        if len(digits) == 10:
+            return '90' + digits
+
+        # Anything else is assumed to already include its country code.
+        return digits
 
     def send_otp(self, number, message):
         """
@@ -55,12 +99,10 @@ class NetgsmConfig(models.Model):
         """
         self.ensure_one()
         url = "https://api.netgsm.com.tr/sms/rest/v2/otp"
-        
-        # Normalize number to 10 digits
-        clean_number = "".join(filter(str.isdigit, number))
-        if len(clean_number) > 10:
-            clean_number = clean_number[-10:]
-        
+
+        # Normalize to international format (country code, no '+'/'00').
+        clean_number = self._normalize_number(number)
+
         payload = {
             "msgheader": self.msgheader,
             "msg": message,
@@ -135,10 +177,13 @@ class NetgsmConfig(models.Model):
         """ Sends standard SMS via Netgsm REST API v2. """
         self.ensure_one()
         url = "https://api.netgsm.com.tr/sms/rest/v2/send"
-        
+
+        # Normalize to international format (country code, no '+'/'00').
+        clean_number = self._normalize_number(number)
+
         payload = {
             "msgheader": self.msgheader,
-            "messages": [{"msg": message, "no": number}],
+            "messages": [{"msg": message, "no": clean_number}],
             "encoding": "TR",
             "iysfilter": "0" # Informational
         }
