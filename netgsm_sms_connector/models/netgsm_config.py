@@ -3,11 +3,16 @@
 
 import logging
 import requests
+from requests.adapters import HTTPAdapter
+from urllib3.util.retry import Retry
 
 from odoo import api, fields, models, _
 from odoo.exceptions import UserError
 
 _logger = logging.getLogger(__name__)
+
+# Number of seconds to wait for a single HTTP attempt.
+NETGSM_TIMEOUT = 10
 
 
 class NetgsmConfig(models.Model):
@@ -46,6 +51,30 @@ class NetgsmConfig(models.Model):
             return config
 
         raise UserError(_("Active Netgsm configuration not found! Please go to Technical > Netgsm SMS > Netgsm Settings and create an active configuration."))
+
+    @api.model
+    def _get_session(self):
+        """ Returns a requests.Session that automatically retries on transient
+        network failures (connection resets / ECONNRESET, read timeouts and
+        5xx responses) with an exponential backoff.
+
+        Netgsm's edge occasionally resets TLS connections under load, which
+        surfaces as ``SSLError(... SysCallError(104, 'ECONNRESET'))``. A single
+        request has no chance to recover; retrying almost always succeeds.
+        """
+        retry = Retry(
+            total=3,                     # up to 3 retries (4 attempts total)
+            connect=3,                   # retry on connection/handshake resets
+            read=3,                      # retry on read timeouts
+            backoff_factor=1,            # waits 0s, 2s, 4s between attempts
+            status_forcelist=(429, 500, 502, 503, 504),
+            allowed_methods=frozenset(['GET', 'POST']),  # POST is retried too
+            raise_on_status=False,
+        )
+        session = requests.Session()
+        adapter = HTTPAdapter(max_retries=retry)
+        session.mount('https://', adapter)
+        return session
 
     @api.model
     def _normalize_number(self, number):
@@ -111,14 +140,14 @@ class NetgsmConfig(models.Model):
         }
 
         try:
-            response = requests.post(
+            response = self._get_session().post(
                 url,
                 json=payload,
                 auth=(self.usercode, self.password),
-                timeout=10
+                timeout=NETGSM_TIMEOUT
             )
             data = response.json()
-            
+
             if data.get('code') == '00':
                 return data.get('jobid')
 
@@ -137,10 +166,10 @@ class NetgsmConfig(models.Model):
         
         try:
             # REST v2 uses Basic Auth. No payload needed for msgheader GET request.
-            response = requests.get(
+            response = self._get_session().get(
                 url,
                 auth=(self.usercode, self.password),
-                timeout=10
+                timeout=NETGSM_TIMEOUT
             )
             
             # If status 200, authentication is likely successful
@@ -189,11 +218,11 @@ class NetgsmConfig(models.Model):
         }
 
         try:
-            response = requests.post(
+            response = self._get_session().post(
                 url,
                 json=payload,
                 auth=(self.usercode, self.password),
-                timeout=10
+                timeout=NETGSM_TIMEOUT
             )
             data = response.json()
             if data.get('code') == '00' or (data.get('jobid') and not data.get('code')):
