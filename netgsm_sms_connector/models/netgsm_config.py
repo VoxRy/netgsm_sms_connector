@@ -62,15 +62,22 @@ class NetgsmConfig(models.Model):
         surfaces as ``SSLError(... SysCallError(104, 'ECONNRESET'))``. A single
         request has no chance to recover; retrying almost always succeeds.
         """
-        retry = Retry(
+        retry_kwargs = dict(
             total=3,                     # up to 3 retries (4 attempts total)
             connect=3,                   # retry on connection/handshake resets
             read=3,                      # retry on read timeouts
             backoff_factor=1,            # waits 0s, 2s, 4s between attempts
             status_forcelist=(429, 500, 502, 503, 504),
-            allowed_methods=frozenset(['GET', 'POST']),  # POST is retried too
             raise_on_status=False,
         )
+        # The kwarg that whitelists HTTP methods for retry was renamed in
+        # urllib3 1.26 (method_whitelist -> allowed_methods). Support both so
+        # POST requests are retried regardless of the installed urllib3.
+        methods = frozenset(['GET', 'POST'])
+        try:
+            retry = Retry(allowed_methods=methods, **retry_kwargs)
+        except TypeError:
+            retry = Retry(method_whitelist=methods, **retry_kwargs)
         session = requests.Session()
         adapter = HTTPAdapter(max_retries=retry)
         session.mount('https://', adapter)
